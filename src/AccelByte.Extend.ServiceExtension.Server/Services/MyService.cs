@@ -1,4 +1,4 @@
-﻿// Copyright (c) 2023 AccelByte Inc. All Rights Reserved.
+﻿// Copyright (c) 2023-2026 AccelByte Inc. All Rights Reserved.
 // This is licensed software from AccelByte Inc, for limitations
 // and restrictions contact your company contract manager.
 
@@ -8,8 +8,9 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 
 using Grpc.Core;
-using AccelByte.Sdk.Api;
 using AccelByte.Extend.ServiceExtension.Server.Model;
+using AccelByte.Extend.ServiceExtension.Server.Observability;
+using AccelByte.Extend.ServiceExtension.Server.Storage;
 
 namespace AccelByte.Extend.ServiceExtension.Server.Services
 {
@@ -17,53 +18,90 @@ namespace AccelByte.Extend.ServiceExtension.Server.Services
     {
         private readonly ILogger<MyService> _Logger;
 
-        private readonly IAccelByteServiceProvider _ABProvider;
+        private readonly CloudsaveStorage _Storage;
 
         public MyService(
             ILogger<MyService> logger,
-            IAccelByteServiceProvider abProvider)
+            CloudsaveStorage storage)
         {
             _Logger = logger;
-            _ABProvider = abProvider;
+            _Storage = storage;
         }
 
-        public override Task<CreateOrUpdateGuildProgressResponse> CreateOrUpdateGuildProgress(CreateOrUpdateGuildProgressRequest request, ServerCallContext context)
+        public static string FormatGuildProgressKey(string guildId) => $"guildProgress_{guildId}";
+
+        public override async Task<CreateOrUpdateGuildProgressResponse> CreateOrUpdateGuildProgress(CreateOrUpdateGuildProgressRequest request, ServerCallContext context)
         {
-            string actualGuildId = request.GuildProgress.GuildId.Trim();
-            if (actualGuildId == "")
-                actualGuildId = Guid.NewGuid().ToString().Replace("-", "");
+            var guildProgress = request.GuildProgress ?? new GuildProgress();
 
-            string gpKey = $"guildProgress_{actualGuildId}";
-            var gpValue = GuildProgressData.FromGuildProgressGrpcData(request.GuildProgress);
-            gpValue.GuildId = actualGuildId;
+            // Span name is [package.]Type.Method using the proto method name, identical across languages.
+            using var activity = Obs.StartSpan("GuildService.CreateOrUpdateGuildProgress");
+            activity?.SetTag(Telemetry.ExtendOperation, "CreateOrUpdateGuildProgress");
+            activity?.SetTag(Telemetry.GuildObjectiveCount, guildProgress.Objectives.Count);
 
-            var response = _ABProvider.Sdk.Cloudsave.AdminGameRecord.AdminPostGameRecordHandlerV1Op
-                .Execute<GuildProgressData>(gpValue, gpKey, request.Namespace);
-            if (response == null)
-                throw new Exception("NULL response from cloudsave service.");
+            if (string.IsNullOrEmpty(request.Namespace))
+            {
+                // An expected client error: logged at WARN, span status left unset.
+                Obs.RecordClientError(_Logger, null, "namespace is required");
+                throw new RpcException(new Status(StatusCode.InvalidArgument, "namespace is required"));
+            }
 
-            GuildProgressData savedData = response.Value!;
+            string guildId = guildProgress.GuildId.Trim();
+            if (guildId == "")
+                guildId = Guid.NewGuid().ToString().Replace("-", "");
+            activity?.SetTag(Telemetry.GuildId, guildId);
 
-            return Task.FromResult(new CreateOrUpdateGuildProgressResponse()
+            var value = GuildProgressData.FromGuildProgressGrpcData(guildProgress);
+            value.GuildId = guildId;
+
+            GuildProgressData savedData;
+            try
+            {
+                savedData = await _Storage.SaveGuildProgressAsync(request.Namespace, FormatGuildProgressKey(guildId), value);
+            }
+            catch (StorageException ex)
+            {
+                // Already recorded and logged by the storage layer, which handled it. The detail goes
+                // back to the caller, so URLs in it are redacted.
+                throw new RpcException(new Status(StatusCode.Internal, Obs.ErrorText(ex)));
+            }
+
+            return new CreateOrUpdateGuildProgressResponse()
             {
                 GuildProgress = savedData.ToGuildProgressGrpcData()
-            });
+            };
         }
 
-        public override Task<GetGuildProgressResponse> GetGuildProgress(GetGuildProgressRequest request, ServerCallContext context)
+        public override async Task<GetGuildProgressResponse> GetGuildProgress(GetGuildProgressRequest request, ServerCallContext context)
         {
-            string gpKey = $"guildProgress_{request.GuildId.Trim()}";
+            // Span name is [package.]Type.Method using the proto method name, identical across languages.
+            using var activity = Obs.StartSpan("GuildService.GetGuildProgress");
+            activity?.SetTag(Telemetry.ExtendOperation, "GetGuildProgress");
+            activity?.SetTag(Telemetry.GuildId, request.GuildId);
 
-            var response = _ABProvider.Sdk.Cloudsave.AdminGameRecord.AdminGetGameRecordHandlerV1Op
-                .Execute<GuildProgressData>(gpKey, request.Namespace);
-            if (response == null)
-                throw new Exception("NULL response from cloudsave service.");
+            if (string.IsNullOrEmpty(request.Namespace))
+            {
+                // An expected client error: logged at WARN, span status left unset.
+                Obs.RecordClientError(_Logger, null, "namespace is required");
+                throw new RpcException(new Status(StatusCode.InvalidArgument, "namespace is required"));
+            }
 
-            GuildProgressData savedData = response.Value!;
-            return Task.FromResult(new GetGuildProgressResponse()
+            GuildProgressData savedData;
+            try
+            {
+                savedData = await _Storage.GetGuildProgressAsync(request.Namespace, FormatGuildProgressKey(request.GuildId.Trim()));
+            }
+            catch (StorageException ex)
+            {
+                // Already recorded and logged by the storage layer, which handled it. The detail goes
+                // back to the caller, so URLs in it are redacted.
+                throw new RpcException(new Status(StatusCode.Internal, Obs.ErrorText(ex)));
+            }
+
+            return new GetGuildProgressResponse()
             {
                 GuildProgress = savedData.ToGuildProgressGrpcData()
-            });
+            };
         }
     }
 }

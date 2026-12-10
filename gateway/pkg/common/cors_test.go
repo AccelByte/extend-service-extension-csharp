@@ -6,12 +6,12 @@ package common
 
 import (
 	"bytes"
+	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
-
-	"github.com/sirupsen/logrus"
 )
 
 // okHandler is the downstream handler the CORS middleware wraps. It records
@@ -26,14 +26,10 @@ func okHandler(reached *bool) http.Handler {
 	})
 }
 
-// newTestLogger returns a logrus logger that writes to the provided buffer at
+// newTestLogger returns a slog logger that writes to the provided buffer at
 // warn level, so tests can assert on emitted warnings.
-func newTestLogger(buf *bytes.Buffer) *logrus.Logger {
-	logger := logrus.New()
-	logger.SetOutput(buf)
-	logger.SetLevel(logrus.WarnLevel)
-
-	return logger
+func newTestLogger(buf *bytes.Buffer) *slog.Logger {
+	return slog.New(slog.NewTextHandler(buf, &slog.HandlerOptions{Level: slog.LevelWarn}))
 }
 
 func TestLoadCORSConfigFromEnv_DisabledByDefault(t *testing.T) {
@@ -97,7 +93,7 @@ func TestLoadCORSConfigFromEnv_ParsesValues(t *testing.T) {
 func TestCORSMiddleware_DisabledIsPassthrough(t *testing.T) {
 	cfg := CORSConfig{Enabled: false}
 	reached := false
-	handler := NewCORSMiddleware(cfg, logrus.New())(okHandler(&reached))
+	handler := NewCORSMiddleware(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))(okHandler(&reached))
 
 	req := httptest.NewRequest(http.MethodGet, "/v1/thing", nil)
 	req.Header.Set("Origin", "https://example.com")
@@ -122,7 +118,7 @@ func TestCORSMiddleware_PreflightAllowedOrigin(t *testing.T) {
 		MaxAge:         600,
 	}
 	reached := false
-	handler := NewCORSMiddleware(cfg, logrus.New())(okHandler(&reached))
+	handler := NewCORSMiddleware(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))(okHandler(&reached))
 
 	req := httptest.NewRequest(http.MethodOptions, "/v1/thing", nil)
 	req.Header.Set("Origin", "https://mygame.com")
@@ -149,7 +145,7 @@ func TestCORSMiddleware_DisallowedOriginGetsNoHeader(t *testing.T) {
 		AllowedOrigins: []string{"https://mygame.com"},
 		AllowedMethods: []string{"GET", "OPTIONS"},
 	}
-	handler := NewCORSMiddleware(cfg, logrus.New())(okHandler(nil))
+	handler := NewCORSMiddleware(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))(okHandler(nil))
 
 	req := httptest.NewRequest(http.MethodGet, "/v1/thing", nil)
 	req.Header.Set("Origin", "https://evil.com")
@@ -226,7 +222,7 @@ func TestNewCORSMiddleware_ExplicitWildcardStillAllowsAll(t *testing.T) {
 		AllowedOrigins: []string{"*"},
 		AllowedMethods: []string{"GET", "OPTIONS"},
 	}
-	handler := NewCORSMiddleware(cfg, logrus.New())(okHandler(nil))
+	handler := NewCORSMiddleware(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))(okHandler(nil))
 
 	req := httptest.NewRequest(http.MethodGet, "/v1/task", nil)
 	req.Header.Set("Origin", "https://anything.com")

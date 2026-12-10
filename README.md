@@ -47,9 +47,19 @@ Customizing your Extend Service Extension app involves modifying the `service.pr
 │   │   │   └── ...
 │   │   ├── Services
 │   │   │   └── MyService.cs    # gRPC server implementation containing the custom logic
+│   │   ├── Storage
+│   │   │   └── CloudsaveStorage.cs    # CloudSave storage used by the custom logic
+│   │   ├── Observability    # Tracing and structured logging helpers
+│   │   │   └── ...
+│   ├── AccelByte.Extend.ServiceExtension.Server.Tests    # Unit tests (dotnet test src/)
 │   └── extend-service-extension-server.sln
 └── ...
 ```
+
+Traces and logs are produced by the helpers in `src/AccelByte.Extend.ServiceExtension.Server/Observability`.
+Before you add spans or log lines to your own endpoints, read [docs/OBSERVABILITY.md](docs/OBSERVABILITY.md):
+it explains the conventions this app follows (span naming, attributes, error recording, log fields)
+so your traces stay consistent with the rest of the Extend platform.
 
 ## Prerequisites
 
@@ -286,6 +296,23 @@ This app can be tested locally through the Swagger UI.
 ### Test Observability
 
 To be able to see the how the observability works in this sample app locally, there are few things that need be setup before performing tests.
+
+> :exclamation: **Traces are exported via OTLP and stay disabled until an endpoint is set.**
+> The `grpc-plugin-dependencies` stack below receives traces in Zipkin format only, so to view
+> this app's traces locally, run [grafana/otel-lgtm](https://github.com/grafana/docker-otel-lgtm),
+> which bundles an OTLP collector, Tempo and Grafana:
+>
+> ```
+> docker run --rm -p 3000:3000 -p 4317:4317 -p 4318:4318 grafana/otel-lgtm
+> ```
+>
+> Then set `OTEL_EXPORTER_OTLP_ENDPOINT=http://host.docker.internal:4317` in `.env`. Use
+> `host.docker.internal` rather than `localhost`, because the app runs in a container where
+> `localhost` refers to the container itself. Traces appear under Explore → Tempo in Grafana at
+> http://localhost:3000. `otel-lgtm` and `grpc-plugin-dependencies` both use port 3000, so
+> run one at a time.
+>
+> For the conventions these traces and logs follow, see [docs/OBSERVABILITY.md](docs/OBSERVABILITY.md).
 
 1. Uncomment loki logging driver in [docker-compose.yaml](docker-compose.yaml)
 

@@ -5,7 +5,7 @@
 package common
 
 import (
-	"github.com/sirupsen/logrus"
+	"log/slog"
 	"os"
 	"strconv"
 	"strings"
@@ -32,10 +32,12 @@ func GetEnvInt(key string, fallback int) int {
 func GetBasePath() string {
 	basePath := os.Getenv("BASE_PATH")
 	if basePath == "" {
-		logrus.Fatalf("BASE_PATH envar is not set or empty")
+		slog.Error("BASE_PATH envar is not set or empty")
+		os.Exit(1)
 	}
 	if !strings.HasPrefix(basePath, "/") {
-		logrus.Fatalf("BASE_PATH envar is invalid, no leading '/' found. Valid example: /basePath")
+		slog.Error("BASE_PATH envar is invalid, no leading '/' found. Valid example: /basePath")
+		os.Exit(1)
 	}
 
 	return basePath

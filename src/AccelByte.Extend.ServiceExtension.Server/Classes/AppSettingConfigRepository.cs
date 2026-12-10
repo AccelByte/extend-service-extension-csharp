@@ -7,6 +7,8 @@ using System;
 using AccelByte.Sdk.Core.Logging;
 using AccelByte.Sdk.Core.Repository;
 
+using AccelByte.Extend.ServiceExtension.Server.Observability;
+
 namespace AccelByte.Extend.ServiceExtension.Server
 {
     public class AppSettingConfigRepository : IConfigRepository
@@ -51,11 +53,8 @@ namespace AccelByte.Extend.ServiceExtension.Server
             if ((abNamespace != null) && (abNamespace.Trim() != String.Empty))
                 Namespace = abNamespace.Trim();
 
-            string? appServiceName = Environment.GetEnvironmentVariable("OTEL_SERVICE_NAME");
-            if (appServiceName == null)
-                ServiceName = "extend-app-service-extension";
-            else
-                ServiceName = $"extend-app-se-{appServiceName.Trim().ToLower()}";
+            // OTEL_SERVICE_NAME as-is, the same name the traces report.
+            ServiceName = Telemetry.ServiceName;
 
             string? appResourceName = Environment.GetEnvironmentVariable("APP_RESOURCE_NAME");
             if (appResourceName == null)

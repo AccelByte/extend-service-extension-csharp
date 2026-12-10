@@ -8,32 +8,36 @@ import (
 	"context"
 	"net/http"
 
-	"google.golang.org/grpc"
 	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
 
 	pb "extend-grpc-gateway/pkg/pb"
 )
 
 type Gateway struct {
-	mux *runtime.ServeMux
+	mux      *runtime.ServeMux
 	basePath string
 }
 
 func NewGateway(ctx context.Context, grpcServerEndpoint string, basePath string) (*Gateway, error) {
 	mux := runtime.NewServeMux()
-	
-	conn, err := grpc.DialContext(ctx, grpcServerEndpoint, grpc.WithInsecure(), grpc.WithUnaryInterceptor(otelgrpc.UnaryClientInterceptor()))
+	opts := []grpc.DialOption{
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		// Without this, the span the gateway's otelhttp handler starts for the inbound REST
+		// request never reaches the backend gRPC SERVER span — the dial below is a real RPC
+		// hop, and otelgrpc needs its own client-side handler to inject trace context into the
+		// outgoing gRPC metadata.
+		grpc.WithStatsHandler(otelgrpc.NewClientHandler()),
+	}
+	err := pb.RegisterServiceHandlerFromEndpoint(ctx, mux, grpcServerEndpoint, opts)
 	if err != nil {
 		return nil, err
 	}
 
-	if err := pb.RegisterServiceHandler(ctx, mux, conn); err != nil {
-		return nil, err
-	}
-
 	return &Gateway{
-		mux: mux,
+		mux:      mux,
 		basePath: basePath,
 	}, nil
 }

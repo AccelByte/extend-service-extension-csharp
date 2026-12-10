@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"github.com/rs/cors"
-	"github.com/sirupsen/logrus"
+	"log/slog"
 )
 
 // CORSConfig holds the cross-origin resource sharing settings for the
@@ -58,7 +58,7 @@ func LoadCORSConfigFromEnv() CORSConfig {
 // As a guardrail it logs a warning when credentials are combined with a
 // wildcard origin — an invalid combination per the CORS spec that browsers
 // reject, and the most common misconfiguration.
-func NewCORSMiddleware(cfg CORSConfig, logger *logrus.Logger) func(http.Handler) http.Handler {
+func NewCORSMiddleware(cfg CORSConfig, logger *slog.Logger) func(http.Handler) http.Handler {
 	passthrough := func(next http.Handler) http.Handler { return next }
 
 	if !cfg.Enabled {
